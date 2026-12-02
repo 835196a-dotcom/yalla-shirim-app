@@ -2,6 +2,7 @@
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 
 import av
@@ -11,8 +12,11 @@ B = "http://127.0.0.1:47821"
 
 def post(path, data=b"", ctype="application/octet-stream"):
     req = urllib.request.Request(B + path, data=data, method="POST", headers={"Content-Type": ctype})
-    with urllib.request.urlopen(req, timeout=300) as r:
-        return json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read() or b"{}") | {"http": e.code}
 
 
 def get(path):

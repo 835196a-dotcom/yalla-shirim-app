@@ -162,13 +162,10 @@ async function search(alts, spoken) {
   }
   if (r.mode === 'artist') {
     $('msg').textContent = `מנגן את כל השירים של ${results[0].artist} (${results.length})`;
-    playList(results, 0);
-  } else if (results[0].score >= 72) {
-    $('msg').textContent = 'מנגן את ההתאמה הכי טובה. לא זה? בחר מהרשימה:';
-    playList(results, 0);
   } else {
-    $('msg').textContent = 'לא בטוח למה התכוונת – בחר מהרשימה:';
+    $('msg').textContent = results.length > 1 ? 'מנגן את ההתאמה הכי טובה. לא זה? אפשר לבחור מהרשימה:' : '';
   }
+  playList(results, 0);
   render();
 }
 
