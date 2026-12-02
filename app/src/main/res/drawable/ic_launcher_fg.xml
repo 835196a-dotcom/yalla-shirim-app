@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Music note, kept inside the adaptive-icon safe zone (center 66 of 108) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46,34 L74,28 L74,66 A8,7 0 1,1 68,59.5 L68,38 L52,41.5 L52,72 A8,7 0 1,1 46,65.5 Z" />
+</vector>
