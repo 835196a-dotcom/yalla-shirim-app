@@ -21,7 +21,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y espeak-ng
       - working-directory: desktop/ci
         run: |
-          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund --onnxruntime-node-install-cuda=skip
           for t in "אברהם פריד אבינו מלכנו" "תשמיע לי את ישי ריבו" "מרדכי בן דוד ירושלים"; do
             espeak-ng -v he -s 140 -w he.wav "$t"
             echo "== said: $t"
@@ -47,12 +47,13 @@ jobs:
       - name: Vendor transformers.js (speech model runtime, bundled so it works offline)
         shell: bash
         run: |
-          cd desktop/ci && npm install --no-audit --no-fund
+          cd desktop/ci && npm install --no-audit --no-fund --onnxruntime-node-install-cuda=skip
           D=node_modules/@huggingface/transformers/dist
           ls $D
           mkdir -p ../vendor
           if [ -f $D/transformers.web.min.js ]; then cp $D/transformers.web.min.js ../vendor/transformers.min.js; else cp $D/transformers.min.js ../vendor/transformers.min.js; fi
-          ORT=$(dirname $(node -p "require.resolve('onnxruntime-web/package.json', {paths: ['node_modules/@huggingface/transformers']})"))/dist
+          ORT=$(find node_modules -type d -path "*onnxruntime-web/dist" | head -1)
+          echo "ort: $ORT"; ls $ORT | head -40
           cp $ORT/ort-wasm*.wasm $ORT/ort-wasm*.mjs ../vendor/ || true
           ls -la ../vendor
 
