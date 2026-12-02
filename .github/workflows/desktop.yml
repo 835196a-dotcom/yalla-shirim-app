@@ -22,11 +22,19 @@ jobs:
       - working-directory: desktop/ci
         run: |
           npm install --no-audit --no-fund --onnxruntime-node-install-cuda=skip
+          i=0
           for t in "אברהם פריד אבינו מלכנו" "תשמיע לי את ישי ריבו" "מרדכי בן דוד ירושלים"; do
-            espeak-ng -v he -s 140 -w he.wav "$t"
+            i=$((i+1)); espeak-ng -v he -s 140 -w he$i.wav "$t"
             echo "== said: $t"
-            node node_asr.mjs he.wav
+            node node_asr.mjs he$i.wav
           done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - working-directory: desktop/ci
+        run: |
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.5.1 transformers==4.46.3 faster-whisper==1.1.0 soundfile "ctranslate2==4.6.0"
+          python py_asr.py he1.wav he2.wav he3.wav
 
   build:
     runs-on: windows-latest
@@ -51,7 +59,7 @@ jobs:
           D=node_modules/@huggingface/transformers/dist
           ls $D
           mkdir -p ../vendor
-          if [ -f $D/transformers.web.min.js ]; then cp $D/transformers.web.min.js ../vendor/transformers.min.js; else cp $D/transformers.min.js ../vendor/transformers.min.js; fi
+          cp $D/transformers.min.js ../vendor/transformers.min.js
           ORT=$(find node_modules -type d -path "*onnxruntime-web/dist" | head -1)
           echo "ort: $ORT"; ls $ORT | head -40
           cp $ORT/ort-wasm*.wasm $ORT/ort-wasm*.mjs ../vendor/ || true
