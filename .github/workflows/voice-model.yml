@@ -1,0 +1,63 @@
+name: Prepare fast Hebrew voice model
+
+# Converts the small Hebrew speech model Ozen-v1 (Apache-2.0, distilled from
+# ivrit.ai's Whisper turbo) to the faster-whisper format and publishes it as a
+# release asset that the Windows player downloads once.
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/voice-model.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: |
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.5.1 transformers==4.46.3 ctranslate2==4.5.0 faster-whisper==1.1.0 "av==13.1.0" huggingface_hub
+          sudo apt-get update && sudo apt-get install -y espeak-ng zip
+
+      - name: Convert
+        run: |
+          huggingface-cli download itayinbar/Ozen-v1 --local-dir ozen-src
+          ls -la ozen-src
+          cat ozen-src/config.json | head -40
+          ct2-transformers-converter --model ozen-src --output_dir ozen-ct2 \
+            --copy_files tokenizer.json preprocessor_config.json --quantization int8
+          cp ozen-src/README.md ozen-ct2/README.md || true
+          ls -la ozen-ct2
+
+      - name: Test (Hebrew TTS -> transcribe)
+        run: |
+          espeak-ng -v he -w he.wav "אברהם פריד אבינו מלכנו"
+          python - <<'EOF'
+          import time
+          from faster_whisper import WhisperModel
+          m = WhisperModel("ozen-ct2", device="cpu", compute_type="int8")
+          for i in range(2):
+              t = time.time()
+              segs, _ = m.transcribe("he.wav", language="he", beam_size=1, without_timestamps=True)
+              print("text:", " ".join(s.text for s in segs), "| seconds:", round(time.time() - t, 2))
+          EOF
+
+      - name: Package
+        run: cd ozen-ct2 && zip -r ../hebrew-voice-fast.zip . && cd .. && ls -la hebrew-voice-fast.zip
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: voice-model
+          name: מנוע זיהוי קולי (עברית)
+          body: "Ozen-v1 (Apache-2.0, https://huggingface.co/itayinbar/Ozen-v1) converted to CTranslate2 int8 for faster-whisper."
+          make_latest: false
+          overwrite_files: true
+          files: hebrew-voice-fast.zip
