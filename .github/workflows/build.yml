@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
+    paths-ignore: ['desktop/**', 'docs/**', '.github/workflows/desktop.yml', 'README.md']
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,55 @@
+name: Build Windows player
+
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install pyinstaller==6.11.1 rapidfuzz==3.10.1 mutagen==1.47.0
+
+      - name: Build exe
+        working-directory: desktop
+        run: >
+          pyinstaller --onefile --noconsole --name YallaPlayer
+          --add-data "ui.html;."
+          --collect-all rapidfuzz
+          --collect-submodules mutagen
+          yalla_player.py
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath desktop\dist\YallaPlayer.exe -ArgumentList '--no-window' -PassThru
+          Start-Sleep -Seconds 8
+          $s = Invoke-RestMethod http://127.0.0.1:47821/api/status
+          Write-Host "status: count=$($s.count) scanning=$($s.scanning)"
+          $html = Invoke-WebRequest http://127.0.0.1:47821/ -UseBasicParsing
+          if ($html.Content -notmatch 'mic') { throw 'UI page missing' }
+          $q = [uri]::EscapeDataString('אברהם פריד אבינו מלכנו')
+          $t = Measure-Command { $r = Invoke-RestMethod "http://127.0.0.1:47821/api/search?q=$q" }
+          Write-Host "search ok in $($t.TotalMilliseconds) ms, mode=$($r.mode)"
+          Stop-Process -Id $p.Id -Force
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop
+          name: יאללה נגן למחשב (Windows)
+          make_latest: false
+          overwrite_files: true
+          files: desktop/dist/YallaPlayer.exe
