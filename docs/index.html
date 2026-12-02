@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>יאללה שירים לאנדרואיד</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly, practical install guide for a partner – short sentences, one clear action.
+   IDEA: the "now playing" lock-screen card of a music app — the thing this app gives you.
+   PICTURE: a phone showing the site with the lock-screen player notification on top.
+   COLOUR and TYPE: the site's own sunset orange #F97316 → magenta #DB2777 band, deep plum ink; Rubik.
+   LAYOUT: hero band (title + button | phone), numbered install steps, then what to expect. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff8f1,#1a0f17);--ink:light-dark(#2a1024,#fbeef4);--soft:light-dark(#6b4a5f,#c9a9bb);
+  --card:light-dark(#ffffff,#26161f);--line:light-dark(#f1dccd,#3a2430);
+  --org:#F97316;--mag:#DB2777;--plum:#3b0f35}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Rubik,"Segoe UI",Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1100px;margin:0 auto}
+.hero{background:linear-gradient(120deg,var(--org),var(--mag));color:#fff}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:clamp(24px,5vw,64px);align-items:center}
+h1{font-size:clamp(34px,6vw,52px);line-height:1.05;margin:0 0 14px;font-weight:800;text-wrap:balance}
+.lead{font-size:19px;margin:0 0 26px;max-width:32ch;opacity:.95}
+.dl{display:inline-flex;align-items:center;gap:12px;background:#fff;color:var(--plum);text-decoration:none;font-weight:700;font-size:20px;padding:16px 28px;border-radius:999px;min-height:56px;box-shadow:0 10px 30px rgba(59,15,53,.3);transition:transform .15s}
+.dl:hover{transform:translateY(-2px)}.dl:focus-visible,.cp:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.dl svg{width:24px;height:24px;flex:none}
+.sub{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:18px;font-size:14px}
+.cp{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:999px;padding:10px 18px;font:500 15px Rubik,sans-serif;cursor:pointer;min-height:44px}
+.cp:hover{background:rgba(255,255,255,.28)}
+.phone{width:min(300px,100%);aspect-ratio:9/18;margin:0 auto;background:#1a0a18;border-radius:38px;padding:12px;box-shadow:0 30px 60px rgba(59,15,53,.45),inset 0 0 0 2px rgba(255,255,255,.12)}
+.screen{height:100%;border-radius:28px;overflow:hidden;background:linear-gradient(180deg,#2b1030,#120814);position:relative;padding:44px 14px 14px;color:#fff}
+.clock{text-align:center;font-size:52px;font-weight:300;line-height:1;margin-bottom:4px}
+.date{text-align:center;font-size:13px;opacity:.7;margin-bottom:22px}
+.np{background:rgba(255,255,255,.12);backdrop-filter:blur(8px);border-radius:20px;padding:14px;border:1px solid rgba(255,255,255,.15)}
+.np-top{display:flex;gap:10px;align-items:center}
+.art{width:46px;height:46px;border-radius:12px;background:linear-gradient(135deg,var(--org),var(--mag));display:grid;place-items:center;flex:none}
+.art svg{width:24px;height:24px}
+.np b{display:block;font-size:14px;line-height:1.3}.np small{font-size:12px;opacity:.75}
+.bar{height:4px;background:rgba(255,255,255,.2);border-radius:4px;margin:14px 0 10px;overflow:hidden}
+.bar i{display:block;height:100%;width:42%;background:#fff;border-radius:4px;margin-inline-start:auto;animation:prog 12s linear infinite}
+@keyframes prog{from{width:20%}to{width:90%}}
+.ctl{display:flex;justify-content:center;gap:26px;align-items:center}
+.ctl svg{width:22px;height:22px;fill:#fff}.ctl .pp{width:42px;height:42px;border-radius:50%;background:#fff;display:grid;place-items:center}.ctl .pp svg{fill:var(--plum)}
+.waze{position:absolute;inset-inline:14px;bottom:16px;background:#33ccff;color:#06253a;border-radius:16px;padding:10px 12px;font-size:12.5px;font-weight:500;display:flex;gap:8px;align-items:center}
+.waze span{font-size:20px;line-height:1}
+h2{font-size:32px;line-height:1.1;margin:0 0 8px}
+.intro{color:var(--soft);margin:0 0 28px;max-width:60ch}
+ol.steps{list-style:none;margin:0;padding:0;display:grid;gap:14px;counter-reset:s}
+.steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px 18px 20px;padding-inline-start:74px;position:relative}
+.steps li::before{content:counter(s);position:absolute;inset-inline-start:20px;top:18px;width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,var(--org),var(--mag));color:#fff;font-weight:700;display:grid;place-items:center}
+.steps b{display:block;font-size:18px;margin-bottom:2px}
+.steps p{margin:0;color:var(--soft)}
+.note{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font-weight:500;color:var(--ink);white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
+.box h3{margin:0 0 6px;font-size:18px}.box p{margin:0;color:var(--soft)}
+footer{color:var(--soft);font-size:14px;text-align:center;padding:28px 16px 40px}
+footer a{color:inherit}
+@media(max-width:760px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.phone{width:min(250px,80%)}.lead{max-width:none}}
+@media(prefers-reduced-motion:reduce){.bar i{animation:none}.dl{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <div>
+      <h1>יאללה שירים – עכשיו כאפליקציה בטלפון</h1>
+      <p class="lead">המוזיקה ממשיכה להתנגן גם כשהמסך כבוי, גם כשוויז פתוח וגם כשעוברים לאפליקציה אחרת.</p>
+      <a class="dl" id="dl" href="https://github.com/835196a-dotcom/yalla-shirim-app/releases/latest/download/yalla-shirim.apk">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>
+        הורדת האפליקציה
+      </a>
+      <div class="sub">
+        <span>לאנדרואיד בלבד · חינם</span>
+        <button class="cp" id="cp" type="button">העתקת קישור ההורדה</button>
+      </div>
+    </div>
+
+    <div class="phone" aria-hidden="true">
+      <div class="screen">
+        <div class="clock">8:42</div>
+        <div class="date">יום רביעי</div>
+        <div class="np">
+          <div class="np-top">
+            <div class="art"><svg viewBox="0 0 24 24" fill="#fff"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>
+            <div><b>ניגון חב״ד</b><small>יאללה שירים · מנגן עכשיו</small></div>
+          </div>
+          <div class="bar"><i></i></div>
+          <div class="ctl">
+            <svg viewBox="0 0 24 24"><path d="M18 6v12l-8.5-6zM6 6h2v12H6z"/></svg>
+            <div class="pp"><svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></div>
+            <svg viewBox="0 0 24 24"><path d="M6 6v12l8.5-6zM16 6h2v12h-2z"/></svg>
+          </div>
+        </div>
+        <div class="waze"><span>↰</span> בעוד 300 מטר פנו שמאלה</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="band">
+    <div class="wrap">
+      <h2>איך מתקינים</h2>
+      <p class="intro">לוקח בערך דקה. האפליקציה לא מגיעה מגוגל פליי, ולכן הטלפון ישאל פעם אחת אם לאשר את ההתקנה. זה רגיל.</p>
+      <ol class="steps">
+        <li><b>מורידים את הקובץ</b><p>פותחים את הדף הזה <strong>בטלפון</strong> ולוחצים על <span class="note">הורדת האפליקציה</span>. אם הדפדפן שואל אם להוריד, מאשרים.</p></li>
+        <li><b>פותחים את הקובץ שירד</b><p>לוחצים על ההודעה "ההורדה הסתיימה", או מחפשים את <span class="note">yalla-shirim.apk</span> בתיקיית ההורדות.</p></li>
+        <li><b>מאשרים התקנה ממקור לא מוכר</b><p>אם מופיעה הודעה שההתקנה חסומה, לוחצים <span class="note">הגדרות</span>, מדליקים את <span class="note">אפשר ממקור זה</span>, וחוזרים אחורה.</p></li>
+        <li><b>לוחצים "התקן"</b><p>אם מופיעה הודעה של Play Protect, לוחצים <span class="note">התקן בכל זאת</span>. ההודעה מופיעה כי האפליקציה לא מגוגל פליי.</p></li>
+        <li><b>בפתיחה הראשונה מאשרים את שתי השאלות</b><p><span class="note">התראות – אפשר</span> וגם <span class="note">סוללה – אפשר</span>. בלי שני האישורים האלה הטלפון עלול לעצור את המוזיקה ברקע.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band" style="padding-top:0">
+    <div class="wrap">
+      <h2>מה כדאי לדעת</h2>
+      <p class="intro">האתר נראה ועובד בדיוק כמו תמיד. ההבדל הוא שעכשיו הוא מתנהג כמו נגן מוזיקה אמיתי.</p>
+      <div class="grid">
+        <div class="box"><h3>שליטה מההתראות</h3><p>בזמן הנגינה מופיעה התראה "מנגן עכשיו" עם הקודם, השהה והבא. אותם כפתורים מופיעים גם במסך הנעילה.</p></div>
+        <div class="box"><h3>כפתור "חזור"</h3><p>חוזר לדף הקודם באתר. במסך הראשי הוא מוריד את האפליקציה לרקע, והמוזיקה ממשיכה.</p></div>
+        <div class="box"><h3>איך עוצרים</h3><p>לוחצים "סגור" בהתראה, או מחליקים את האפליקציה מרשימת האפליקציות הפתוחות.</p></div>
+        <div class="box"><h3>עדכונים</h3><p>כשיוצאת גרסה חדשה, מורידים שוב מאותו כפתור ומתקינים מעל הגרסה הקיימת. כל מה ששמרתם נשאר.</p></div>
+        <div class="box"><h3>התחברות עם Google</h3><p>ההתחברות נפתחת בדפדפן ולא בתוך האפליקציה. להאזנה רגילה לא צריך להתחבר.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>האפליקציה מציגה את האתר <a href="https://yalla-shirim.com/">yalla-shirim.com</a></footer>
+
+<script>
+{
+  const url = document.getElementById('dl').href;
+  const btn = document.getElementById('cp');
+  btn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      btn.textContent = 'הקישור הועתק ✓';
+    } catch (e) {
+      btn.textContent = url;
+    }
+    setTimeout(() => { btn.textContent = 'העתקת קישור ההורדה'; }, 2500);
+  });
+}
+</script>
+</body>
+</html>
