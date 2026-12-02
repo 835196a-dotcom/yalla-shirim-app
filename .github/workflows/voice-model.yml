@@ -30,7 +30,18 @@ jobs:
         run: |
           huggingface-cli download itayinbar/Ozen-v1 --local-dir ozen-src
           ls -la ozen-src
-          cat ozen-src/config.json | head -40
+          cat ozen-src/generation_config.json
+          python - <<'EOF'
+          import json
+          tok = json.load(open("ozen-src/tokenizer.json"))
+          added = {t["content"]: t["id"] for t in tok.get("added_tokens", [])}
+          print("special tokens:", {k: v for k, v in added.items() if k.startswith("<|")})
+          gc = json.load(open("ozen-src/generation_config.json"))
+          if not gc.get("lang_to_id") and "<|he|>" in added:
+              gc["lang_to_id"] = {"<|he|>": added["<|he|>"]}
+              json.dump(gc, open("ozen-src/generation_config.json", "w"), indent=1)
+              print("patched lang_to_id")
+          EOF
           ct2-transformers-converter --model ozen-src --output_dir ozen-ct2 \
             --copy_files tokenizer.json preprocessor_config.json --quantization int8
           cp ozen-src/README.md ozen-ct2/README.md || true
