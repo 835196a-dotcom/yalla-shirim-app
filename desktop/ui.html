@@ -284,7 +284,7 @@ async function voiceStatus() {
     $('offTxt').textContent = v.error; $('dlModel').hidden = false; $('dlModel').textContent = 'נסה שוב'; $('prog').hidden = true;
   } else if (!v.ready) {
     $('offTxt').textContent = voice.engine === 'fast'
-      ? 'כדי שהחיפוש הקולי יעבוד בלי אינטרנט, צריך להוריד פעם אחת את מנוע הזיהוי העברי (בערך 150 מ״ב).'
+      ? 'כדי שהחיפוש הקולי יעבוד בלי אינטרנט, צריך להוריד פעם אחת את מנוע הזיהוי העברי (בערך 250 מ״ב).'
       : 'המנוע המדויק דורש הורדה חד־פעמית של כ־1.6 ג׳יגה.';
     $('dlModel').hidden = false; $('dlModel').textContent = 'הורד עכשיו'; $('prog').hidden = true;
   }
