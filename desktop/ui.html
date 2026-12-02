@@ -251,7 +251,19 @@ function getAsr() {
     T.env.localModelPath = '/models/';
     T.env.backends.onnx.wasm.wasmPaths = '/vendor/';
     T.env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-    asr = await T.pipeline('automatic-speech-recognition', voice.fast_repo, {dtype: 'fp32', device: 'wasm'});
+    const repo = voice.fast_repo;
+    const [proc, tok, model] = await Promise.all([
+      T.AutoProcessor.from_pretrained(repo),
+      T.AutoTokenizer.from_pretrained(repo),
+      T.AutoModelForSpeechSeq2Seq.from_pretrained(repo, {dtype: 'fp32', device: 'wasm'}),
+    ]);
+    // The model is Hebrew-only with its own vocabulary: plain generation, without
+    // Whisper's language/task tokens (which would come out as garbage words).
+    asr = async samples => {
+      const inputs = await proc(samples);
+      const ids = await T.PreTrainedModel.prototype.generate.call(model, {...inputs, max_new_tokens: 220});
+      return {text: tok.batch_decode(ids, {skip_special_tokens: true})[0]};
+    };
     return asr;
   })().catch(e => { asrLoading = null; throw e; });
   return asrLoading;

@@ -25,9 +25,9 @@ def get(path):
 
 
 # 1) model download through the app
-post("/api/voice/download")
+post("/api/voice/download", json.dumps({"engine": "accurate"}).encode(), "application/json")
 for _ in range(300):
-    s = get("/api/voice")
+    s = get("/api/voice")["accurate"]
     if s["ready"]:
         break
     if s["error"]:

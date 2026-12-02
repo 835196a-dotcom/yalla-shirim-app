@@ -25,9 +25,9 @@ jobs:
           i=0
           for t in "אברהם פריד אבינו מלכנו" "תשמיע לי את ישי ריבו" "מרדכי בן דוד ירושלים"; do
             i=$((i+1)); espeak-ng -v he -s 140 -w he$i.wav "$t"
-            echo "== said: $t"
-            node node_asr.mjs he$i.wav
+            echo "== he$i.wav said: $t"
           done
+          node node_asr.mjs he1.wav he2.wav he3.wav
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
