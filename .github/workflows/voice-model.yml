@@ -23,7 +23,7 @@ jobs:
 
       - name: Install
         run: |
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.5.1 transformers==4.46.3 ctranslate2==4.5.0 faster-whisper==1.1.0 "av==13.1.0" huggingface_hub
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.5.1 transformers==4.46.3 ctranslate2==4.6.0 faster-whisper==1.1.0 "av==13.1.0" huggingface_hub
           sudo apt-get update && sudo apt-get install -y espeak-ng zip
 
       - name: Convert
