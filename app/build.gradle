@@ -10,8 +10,9 @@ android {
         applicationId 'com.yallashirim.app'
         minSdk 26
         targetSdk 34
-        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
-        versionName "1.0." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+        def runNumber = System.getenv('GITHUB_RUN_NUMBER') ?: '1'
+        versionCode = runNumber.toInteger()
+        versionName = "1.0." + runNumber
     }
 
     signingConfigs {
