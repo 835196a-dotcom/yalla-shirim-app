@@ -54,6 +54,11 @@ dst.close()
 # 3) transcribe
 with open(out_path, "rb") as f:
     r = post("/api/transcribe", f.read(), "audio/webm")
-print("transcribe:", r)
+print("transcribe (first):", r)
+if "error" in r:
+    sys.exit(1)
+with open(out_path, "rb") as f:
+    r = post("/api/transcribe", f.read(), "audio/webm")
+print("transcribe (warm):", r)
 if "error" in r:
     sys.exit(1)

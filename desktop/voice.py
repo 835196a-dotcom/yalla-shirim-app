@@ -120,7 +120,7 @@ class Voice:
             segments, _ = self.model.transcribe(
                 path,
                 language="he",
-                beam_size=5,
+                beam_size=1,  # greedy: about twice as fast, fine for short requests
                 condition_on_previous_text=False,
                 initial_prompt=hints or None,
                 without_timestamps=True,

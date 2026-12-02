@@ -48,12 +48,11 @@ jobs:
           $q = [uri]::EscapeDataString('אברהם פריד אבינו מלכנו')
           $t = Measure-Command { $r = Invoke-RestMethod "http://127.0.0.1:47821/api/search?q=$q" }
           Write-Host "search ok in $($t.TotalMilliseconds) ms, mode=$($r.mode)"
-          Stop-Process -Id $p.Id -Force
+          Stop-Process -Name YallaPlayer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
 
-      - name: Offline voice test (small model)
+      - name: Offline voice test (Hebrew model)
         shell: pwsh
         env:
-          YP_MODEL: Systran/faster-whisper-tiny
           PYTHONIOENCODING: utf-8
         run: |
           Add-Type -AssemblyName System.Speech
@@ -65,7 +64,7 @@ jobs:
           Start-Sleep -Seconds 8
           python desktop\ci_voice_test.py speech.wav
           $code = $LASTEXITCODE
-          Stop-Process -Id $p.Id -Force
+          Stop-Process -Name YallaPlayer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
           if ($code -ne 0) { throw 'voice test failed' }
 
       - name: Publish
