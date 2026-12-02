@@ -45,6 +45,7 @@ details{margin-top:28px;background:var(--card);border:1px solid var(--line);bord
 summary{cursor:pointer;font-weight:600}
 textarea{width:100%;min-height:70px;font:14px Consolas,monospace;direction:ltr;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px}
 label{display:block;margin:12px 0 4px;font-weight:600}
+label.eng{font-weight:400;margin:0;display:flex;gap:8px;align-items:center;min-height:36px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .offline{max-width:560px;margin:14px auto 0;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.4);border-radius:14px;padding:10px 14px;font-size:14px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center}
 .offline[hidden]{display:none}
@@ -63,7 +64,7 @@ label{display:block;margin:12px 0 4px;font-weight:600}
   <div class="heard" id="heard"></div>
   <div class="hint" id="hint">לוחצים על המיקרופון ואומרים למשל: "אברהם פריד אבינו מלכנו" או רק "מרדכי בן דוד"</div>
   <div class="offline" id="offline" hidden>
-    <span id="offTxt">כדי שהחיפוש הקולי יעבוד גם בלי אינטרנט, צריך להוריד פעם אחת את מנוע הזיהוי העברי (בערך 1.5 ג׳יגה).</span>
+    <span id="offTxt">כדי שהחיפוש הקולי יעבוד בלי אינטרנט, צריך להוריד פעם אחת את מנוע הזיהוי העברי.</span>
     <button class="btn" type="button" id="dlModel">הורד עכשיו</button>
     <div class="prog" id="prog" hidden><i id="progBar"></i></div>
   </div>
@@ -83,6 +84,11 @@ label{display:block;margin:12px 0 4px;font-weight:600}
     <p class="msg" id="scanInfo"></p>
     <div class="row">
       <button class="btn" id="scan">סרוק מחדש את המחשב</button>
+    </div>
+    <label>מנוע הזיהוי הקולי (עובד בלי אינטרנט)</label>
+    <div class="row" id="engines">
+      <label class="eng"><input type="radio" name="eng" value="fast"> מהיר – מומלץ (הורדה קטנה)</label>
+      <label class="eng"><input type="radio" name="eng" value="accurate"> מדויק יותר, אבל איטי (הורדה של כ־1.6 ג׳יגה, מחשב חזק)</label>
     </div>
     <label for="extra">תיקיות נוספות לסריקה (שורה לכל תיקייה, למשל D:\שירים)</label>
     <textarea id="extra"></textarea>
@@ -223,33 +229,84 @@ if ('mediaSession' in navigator) {
 }
 
 // ---------- voice ----------
-// Offline: record here, recognise on this computer with the Hebrew Whisper model.
-// Fallback (until the model is downloaded): Chrome's online recogniser.
+// Everything runs on this computer after a one-time download:
+//  fast     – small Hebrew model (Ozen-v1) running right here in the window (transformers.js)
+//  accurate – ivrit.ai Whisper turbo, running in the program (sent to /api/transcribe)
+// Until a model is downloaded, Chrome's online recogniser is used as a fallback.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false, voice = {ready: false}, stopCurrent = null;
+let rec = null, listening = false, stopCurrent = null;
+let voice = {engine: 'fast', fast: {}, accurate: {}};
+const eng = () => voice[voice.engine] || {};
+const engReady = () => !!eng().ready && !eng().error;
 
 const micOn = on => { listening = on; $('mic').classList.toggle('on', on); audio.volume = on ? 0.15 : 1; };
 
+let asr = null, asrLoading = null;
+function getAsr() {
+  if (asr) return Promise.resolve(asr);
+  if (!asrLoading) asrLoading = (async () => {
+    const T = await import('/vendor/transformers.min.js');
+    T.env.allowRemoteModels = false;
+    T.env.allowLocalModels = true;
+    T.env.localModelPath = '/models/';
+    T.env.backends.onnx.wasm.wasmPaths = '/vendor/';
+    T.env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+    asr = await T.pipeline('automatic-speech-recognition', voice.fast_repo, {dtype: 'fp32', device: 'wasm'});
+    return asr;
+  })().catch(e => { asrLoading = null; throw e; });
+  return asrLoading;
+}
+
+window.__ypTest = {getAsr: () => getAsr(), status: () => voice};  // used by the automated build test
+
 async function voiceStatus() {
   try { voice = await api('/api/voice'); } catch (e) { return; }
-  const box = $('offline');
-  box.hidden = voice.ready && !voice.error;
-  if (voice.downloading) {
-    const pct = voice.total ? Math.floor(100 * voice.done / voice.total) : 0;
-    $('offTxt').textContent = `מוריד את מנוע הזיהוי… ${pct}% (${(voice.done / 1e9).toFixed(2)} מתוך ${(voice.total / 1e9).toFixed(2)} ג׳יגה). אפשר להמשיך להשתמש בתוכנה בינתיים.`;
+  for (const r of document.querySelectorAll('input[name=eng]')) r.checked = r.value === voice.engine;
+  const v = eng();
+  $('offline').hidden = engReady();
+  if (v.downloading) {
+    const pct = v.total ? Math.floor(100 * v.done / v.total) : 0;
+    $('offTxt').textContent = `מוריד את מנוע הזיהוי… ${pct}% (${Math.round(v.done / 1e6)} מתוך ${Math.round(v.total / 1e6)} מ״ב). אפשר להמשיך להשתמש בתוכנה בינתיים.`;
     $('prog').hidden = false; $('progBar').style.width = pct + '%'; $('dlModel').hidden = true;
-  } else if (voice.error) {
-    $('offTxt').textContent = voice.error; $('dlModel').hidden = false; $('dlModel').textContent = 'נסה שוב'; $('prog').hidden = true;
-  } else if (!voice.ready) {
-    $('dlModel').hidden = false; $('prog').hidden = true;
+  } else if (v.error) {
+    $('offTxt').textContent = v.error; $('dlModel').hidden = false; $('dlModel').textContent = 'נסה שוב'; $('prog').hidden = true;
+  } else if (!v.ready) {
+    $('offTxt').textContent = voice.engine === 'fast'
+      ? 'כדי שהחיפוש הקולי יעבוד בלי אינטרנט, צריך להוריד פעם אחת את מנוע הזיהוי העברי (בערך 150 מ״ב).'
+      : 'המנוע המדויק דורש הורדה חד־פעמית של כ־1.6 ג׳יגה.';
+    $('dlModel').hidden = false; $('dlModel').textContent = 'הורד עכשיו'; $('prog').hidden = true;
   }
-  if (voice.ready) $('hint').textContent = voice.loading
-    ? 'טוען את מנוע הזיהוי הקולי… (כמה שניות)'
-    : 'לוחצים על המיקרופון ואומרים למשל: "אברהם פריד אבינו מלכנו" – עובד גם בלי אינטרנט';
+  if (engReady()) {
+    $('hint').textContent = 'לוחצים על המיקרופון (או F2) ואומרים למשל: "אברהם פריד אבינו מלכנו" – עובד גם בלי אינטרנט';
+    if (voice.engine === 'fast' && !asr && !asrLoading) getAsr().catch(() => {});  // warm up
+  }
 }
 voiceStatus();
 setInterval(() => voiceStatus(), 2000);
-$('dlModel').onclick = async () => { await api('/api/voice/download', {method: 'POST'}); voiceStatus(); };
+$('dlModel').onclick = async () => {
+  await api('/api/voice/download', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({engine: voice.engine})});
+  voiceStatus();
+};
+$('engines').addEventListener('change', async e => {
+  if (e.target.name !== 'eng') return;
+  await api('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({voice_engine: e.target.value})});
+  voiceStatus();
+});
+
+async function toText(blob) {
+  if (voice.engine === 'fast') {
+    const pipe = await getAsr();
+    const ctx = new AudioContext({sampleRate: 16000});
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    ctx.close();
+    const out = await pipe(buf.getChannelData(0));
+    return (out.text || '').trim();
+  }
+  const r = await fetch('/api/transcribe', {method: 'POST', body: blob});
+  const d = await r.json();
+  if (d.error) throw new Error(d.error);
+  return d.text;
+}
 
 async function recordOffline() {
   let stream;
@@ -279,12 +336,10 @@ async function recordOffline() {
     if (!spoke) { $('heard').textContent = ''; $('msg').textContent = 'לא שמעתי כלום – נסה שוב.'; return; }
     $('heard').textContent = 'מזהה…';
     try {
-      const r = await fetch('/api/transcribe', {method: 'POST', body: new Blob(chunks, {type: mr.mimeType})});
-      const d = await r.json();
-      if (d.error) { $('heard').textContent = ''; $('msg').textContent = d.error; return; }
-      if (!d.text) { $('heard').textContent = ''; $('msg').textContent = 'לא הצלחתי להבין – נסה שוב.'; return; }
-      search([d.text], true);
-    } catch (e) { $('msg').textContent = 'שגיאה בזיהוי הקולי.'; }
+      const text = await toText(new Blob(chunks, {type: mr.mimeType}));
+      if (!text) { $('heard').textContent = ''; $('msg').textContent = 'לא הצלחתי להבין – נסה שוב.'; return; }
+      search([text], true);
+    } catch (e) { $('heard').textContent = ''; $('msg').textContent = 'שגיאה בזיהוי הקולי: ' + (e.message || e); }
   };
   mr.start(250); micOn(true);
   $('heard').textContent = 'מקשיב…'; $('msg').textContent = '';
@@ -314,7 +369,7 @@ function recordOnline() {
 }
 
 function startListening() {
-  if (voice.ready && !voice.error) recordOffline(); else recordOnline();
+  if (engReady()) recordOffline(); else recordOnline();
 }
 $('mic').onclick = () => {
   if (listening) { if (stopCurrent) stopCurrent(); return; }

@@ -10,6 +10,24 @@ permissions:
   contents: write
 
 jobs:
+  hebrew-quality:
+    # How well does the fast model understand Hebrew requests? (espeak Hebrew voice -> text)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng
+      - working-directory: desktop/ci
+        run: |
+          npm install --no-audit --no-fund
+          for t in "אברהם פריד אבינו מלכנו" "תשמיע לי את ישי ריבו" "מרדכי בן דוד ירושלים"; do
+            espeak-ng -v he -s 140 -w he.wav "$t"
+            echo "== said: $t"
+            node node_asr.mjs he.wav
+          done
+
   build:
     runs-on: windows-latest
     steps:
@@ -22,11 +40,28 @@ jobs:
       - name: Install
         run: pip install pyinstaller==6.11.1 rapidfuzz==3.10.1 mutagen==1.47.0 faster-whisper==1.1.0 requests numpy==2.1.3 av==13.1.0
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Vendor transformers.js (speech model runtime, bundled so it works offline)
+        shell: bash
+        run: |
+          cd desktop/ci && npm install --no-audit --no-fund
+          D=node_modules/@huggingface/transformers/dist
+          ls $D
+          mkdir -p ../vendor
+          if [ -f $D/transformers.web.min.js ]; then cp $D/transformers.web.min.js ../vendor/transformers.min.js; else cp $D/transformers.min.js ../vendor/transformers.min.js; fi
+          ORT=$(dirname $(node -p "require.resolve('onnxruntime-web/package.json', {paths: ['node_modules/@huggingface/transformers']})"))/dist
+          cp $ORT/ort-wasm*.wasm $ORT/ort-wasm*.mjs ../vendor/ || true
+          ls -la ../vendor
+
       - name: Build exe
         working-directory: desktop
         run: >
           pyinstaller --onefile --noconsole --name YallaPlayer
           --add-data "ui.html;."
+          --add-data "vendor;vendor"
           --collect-all rapidfuzz
           --collect-submodules mutagen
           --collect-all faster_whisper
@@ -49,6 +84,21 @@ jobs:
           $t = Measure-Command { $r = Invoke-RestMethod "http://127.0.0.1:47821/api/search?q=$q" }
           Write-Host "search ok in $($t.TotalMilliseconds) ms, mode=$($r.mode)"
           Stop-Process -Name YallaPlayer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
+
+      - name: In-window fast voice test (Chrome + local model)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $tts = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $tts.SetOutputToWaveFile("$PWD\speech.wav")
+          $tts.Speak('Hello, please play a song')
+          $tts.Dispose()
+          $p = Start-Process -FilePath desktop\dist\YallaPlayer.exe -ArgumentList '--no-window' -PassThru
+          Start-Sleep -Seconds 8
+          node desktop\ci\browser_asr.mjs speech.wav
+          $code = $LASTEXITCODE
+          Stop-Process -Name YallaPlayer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
+          if ($code -ne 0) { throw 'browser voice test failed' }
 
       - name: Offline voice test (Hebrew model)
         shell: pwsh

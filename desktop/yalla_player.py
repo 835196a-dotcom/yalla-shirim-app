@@ -93,6 +93,7 @@ def load_settings():
     s.setdefault("extra_folders", [])
     s.setdefault("excluded_folders", [])
     s.setdefault("scan_all_drives", True)
+    s.setdefault("voice_engine", "fast")
     return s
 
 
@@ -294,9 +295,45 @@ def public(t, s=None):
 
 # ----------------------------------------------------------------------------- web server
 
+STATIC_TYPES = {".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm",
+                ".json": "application/json", ".onnx": "application/octet-stream"}
+
+
+def safe_join(base, rel):
+    rel = rel.lstrip("/").replace("\\", "/")
+    if not rel or any(part in ("..", "") for part in rel.split("/")):
+        return None
+    path = os.path.realpath(os.path.join(base, *rel.split("/")))
+    if not path.startswith(os.path.realpath(base) + os.sep):
+        return None
+    return path
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def end_headers(self):
+        # cross-origin isolation, so the in-window speech model can use several CPU threads
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        super().end_headers()
+
+    def _static(self, base, rel, cache=True):
+        path = safe_join(base, rel)
+        if not path or not os.path.isfile(path):
+            return self._json({"error": "not found"}, 404)
+        ext = os.path.splitext(path)[1].lower()
+        size = os.path.getsize(path)
+        self.send_response(200)
+        self.send_header("Content-Type", STATIC_TYPES.get(ext, "application/octet-stream"))
+        self.send_header("Content-Length", str(size))
+        if cache:
+            self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        with open(path, "rb") as f:
+            shutil.copyfileobj(f, self.wfile, 1024 * 1024)
 
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -350,7 +387,11 @@ class Handler(BaseHTTPRequestHandler):
             mode, results = matcher.search(alts, LIB.tracks)
             self._json({"mode": mode, "results": [public(t, s) for s, t in results]})
         elif u.path == "/api/voice":
-            self._json(VOICE.status())
+            self._json(VOICE.status(load_settings().get("voice_engine", "fast")))
+        elif u.path.startswith("/vendor/"):
+            self._static(resource("vendor"), u.path[len("/vendor/"):])
+        elif u.path.startswith("/models/"):
+            self._static(VOICE.models_dir, u.path[len("/models/"):])
         elif u.path == "/api/random":
             tracks = random.sample(LIB.tracks, min(50, len(LIB.tracks)))
             self._json({"mode": "artist", "results": [public(t) for t in tracks]})
@@ -368,8 +409,9 @@ class Handler(BaseHTTPRequestHandler):
             LIB.scan()
             self._json({"ok": True})
         elif u.path == "/api/voice/download":
-            VOICE.download()
-            self._json(VOICE.status())
+            engine = self._body().get("engine") or load_settings().get("voice_engine", "fast")
+            VOICE.download(engine)
+            self._json(VOICE.status(engine))
         elif u.path == "/api/transcribe":
             n = int(self.headers.get("Content-Length") or 0)
             audio = self.rfile.read(n) if 0 < n < 20 * 1024 * 1024 else b""
@@ -396,6 +438,10 @@ class Handler(BaseHTTPRequestHandler):
             for key in ("extra_folders", "excluded_folders"):
                 if isinstance(b.get(key), list):
                     s[key] = [str(x).strip().strip('"') for x in b[key] if str(x).strip()]
+            if b.get("voice_engine") in ("fast", "accurate"):
+                s["voice_engine"] = b["voice_engine"]
+                if s["voice_engine"] == "accurate":
+                    VOICE.preload()
             if isinstance(b.get("scan_all_drives"), bool):
                 s["scan_all_drives"] = b["scan_all_drives"]
             save_settings(s)
@@ -511,7 +557,8 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     if not LIB.tracks:
         LIB.scan()
-    VOICE.preload()
+    if load_settings().get("voice_engine") == "accurate":
+        VOICE.preload()
     threading.Thread(target=watchdog, daemon=True).start()
     if "--no-window" not in sys.argv:
         open_window(url)
