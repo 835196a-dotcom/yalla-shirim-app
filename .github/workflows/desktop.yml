@@ -20,7 +20,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install
-        run: pip install pyinstaller==6.11.1 rapidfuzz==3.10.1 mutagen==1.47.0
+        run: pip install pyinstaller==6.11.1 rapidfuzz==3.10.1 mutagen==1.47.0 faster-whisper==1.1.0
 
       - name: Build exe
         working-directory: desktop
@@ -29,6 +29,10 @@ jobs:
           --add-data "ui.html;."
           --collect-all rapidfuzz
           --collect-submodules mutagen
+          --collect-all faster_whisper
+          --collect-all ctranslate2
+          --collect-all av
+          --collect-all tokenizers
           yalla_player.py
 
       - name: Smoke test
@@ -44,6 +48,23 @@ jobs:
           $t = Measure-Command { $r = Invoke-RestMethod "http://127.0.0.1:47821/api/search?q=$q" }
           Write-Host "search ok in $($t.TotalMilliseconds) ms, mode=$($r.mode)"
           Stop-Process -Id $p.Id -Force
+
+      - name: Offline voice test (small model)
+        shell: pwsh
+        env:
+          YP_MODEL: Systran/faster-whisper-tiny
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $tts = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $tts.SetOutputToWaveFile("$PWD\speech.wav")
+          $tts.Speak('Hello, please play a song')
+          $tts.Dispose()
+          $p = Start-Process -FilePath desktop\dist\YallaPlayer.exe -ArgumentList '--no-window' -PassThru
+          Start-Sleep -Seconds 8
+          python desktop\ci_voice_test.py speech.wav
+          $code = $LASTEXITCODE
+          Stop-Process -Id $p.Id -Force
+          if ($code -ne 0) { throw 'voice test failed' }
 
       - name: Publish
         uses: softprops/action-gh-release@v2

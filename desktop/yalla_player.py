@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import matcher
+from voice import Voice
 
 try:
     import mutagen
@@ -267,7 +268,19 @@ def read_track(path, st, read_tags=True):
 
 
 LIB = Library()
+VOICE = Voice(data_dir())
 LAST_PING = [time.time()]
+
+
+def artist_hints():
+    """Names of the most common artists, to help the recogniser spell them."""
+    counts = {}
+    for t in LIB.tracks:
+        a = (t.get("artist") or "").strip()
+        if a and not a.isdigit():
+            counts[a] = counts.get(a, 0) + 1
+    top = sorted(counts, key=lambda a: -counts[a])[:30]
+    return ("שירים של " + ", ".join(top) + ".") if top else ""
 
 
 def public(t, s=None):
@@ -314,6 +327,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
+        LAST_PING[0] = time.time()
         if not self._local_only():
             return self._json({"error": "forbidden"}, 403)
         u = urlparse(self.path)
@@ -335,6 +349,8 @@ class Handler(BaseHTTPRequestHandler):
             alts = q.get("q", [])
             mode, results = matcher.search(alts, LIB.tracks)
             self._json({"mode": mode, "results": [public(t, s) for s, t in results]})
+        elif u.path == "/api/voice":
+            self._json(VOICE.status())
         elif u.path == "/api/random":
             tracks = random.sample(LIB.tracks, min(50, len(LIB.tracks)))
             self._json({"mode": "artist", "results": [public(t) for t in tracks]})
@@ -344,12 +360,24 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "not found"}, 404)
 
     def do_POST(self):
+        LAST_PING[0] = time.time()
         if not self._local_only():
             return self._json({"error": "forbidden"}, 403)
         u = urlparse(self.path)
         if u.path == "/api/scan":
             LIB.scan()
             self._json({"ok": True})
+        elif u.path == "/api/voice/download":
+            VOICE.download()
+            self._json(VOICE.status())
+        elif u.path == "/api/transcribe":
+            n = int(self.headers.get("Content-Length") or 0)
+            audio = self.rfile.read(n) if 0 < n < 20 * 1024 * 1024 else b""
+            try:
+                text, secs = VOICE.transcribe(audio, artist_hints())
+                self._json({"text": text, "seconds": secs})
+            except Exception as e:  # noqa
+                self._json({"error": str(e)}, 500)
         elif u.path.startswith("/api/open/"):
             t = LIB.by_id.get(int(u.path.rsplit("/", 1)[-1]))
             if t and os.path.exists(t["path"]):
@@ -483,6 +511,7 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     if not LIB.tracks:
         LIB.scan()
+    VOICE.preload()
     threading.Thread(target=watchdog, daemon=True).start()
     if "--no-window" not in sys.argv:
         open_window(url)

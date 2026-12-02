@@ -46,6 +46,10 @@ summary{cursor:pointer;font-weight:600}
 textarea{width:100%;min-height:70px;font:14px Consolas,monospace;direction:ltr;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px}
 label{display:block;margin:12px 0 4px;font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.offline{max-width:560px;margin:14px auto 0;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.4);border-radius:14px;padding:10px 14px;font-size:14px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center}
+.offline[hidden]{display:none}
+.prog{flex-basis:100%;height:8px;background:rgba(255,255,255,.25);border-radius:6px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:#fff;transition:width .4s}
 @media(prefers-reduced-motion:reduce){.mic.on{animation:none}}
 </style>
 </head>
@@ -58,6 +62,11 @@ label{display:block;margin:12px 0 4px;font-weight:600}
   </button>
   <div class="heard" id="heard"></div>
   <div class="hint" id="hint">לוחצים על המיקרופון ואומרים למשל: "אברהם פריד אבינו מלכנו" או רק "מרדכי בן דוד"</div>
+  <div class="offline" id="offline" hidden>
+    <span id="offTxt">כדי שהחיפוש הקולי יעבוד גם בלי אינטרנט, צריך להוריד פעם אחת את מנוע הזיהוי העברי (בערך 1.5 ג׳יגה).</span>
+    <button class="btn" type="button" id="dlModel">הורד עכשיו</button>
+    <div class="prog" id="prog" hidden><i id="progBar"></i></div>
+  </div>
   <form class="typebox" id="form">
     <input id="q" placeholder="או מקלידים שם של שיר או זמר…" autocomplete="off">
     <button class="btn" type="submit">חפש</button>
@@ -217,37 +226,102 @@ if ('mediaSession' in navigator) {
 }
 
 // ---------- voice ----------
+// Offline: record here, recognise on this computer with the Hebrew Whisper model.
+// Fallback (until the model is downloaded): Chrome's online recogniser.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false;
-if (!SR) {
-  $('hint').textContent = 'הדפדפן לא תומך בזיהוי קולי – אפשר להקליד. (מומלץ להתקין Google Chrome)';
-  $('mic').disabled = true;
-} else {
-  rec = new SR();
-  rec.lang = 'he-IL';
-  rec.interimResults = true;
-  rec.maxAlternatives = 5;
+let rec = null, listening = false, voice = {ready: false}, stopCurrent = null;
+
+const micOn = on => { listening = on; $('mic').classList.toggle('on', on); audio.volume = on ? 0.15 : 1; };
+
+async function voiceStatus() {
+  try { voice = await api('/api/voice'); } catch (e) { return; }
+  const box = $('offline');
+  box.hidden = voice.ready && !voice.error;
+  if (voice.downloading) {
+    const pct = voice.total ? Math.floor(100 * voice.done / voice.total) : 0;
+    $('offTxt').textContent = `מוריד את מנוע הזיהוי… ${pct}% (${(voice.done / 1e9).toFixed(2)} מתוך ${(voice.total / 1e9).toFixed(2)} ג׳יגה). אפשר להמשיך להשתמש בתוכנה בינתיים.`;
+    $('prog').hidden = false; $('progBar').style.width = pct + '%'; $('dlModel').hidden = true;
+  } else if (voice.error) {
+    $('offTxt').textContent = voice.error; $('dlModel').hidden = false; $('dlModel').textContent = 'נסה שוב'; $('prog').hidden = true;
+  } else if (!voice.ready) {
+    $('dlModel').hidden = false; $('prog').hidden = true;
+  }
+  if (voice.ready) $('hint').textContent = voice.loading
+    ? 'טוען את מנוע הזיהוי הקולי… (כמה שניות)'
+    : 'לוחצים על המיקרופון ואומרים למשל: "אברהם פריד אבינו מלכנו" – עובד גם בלי אינטרנט';
+}
+voiceStatus();
+setInterval(() => voiceStatus(), 2000);
+$('dlModel').onclick = async () => { await api('/api/voice/download', {method: 'POST'}); voiceStatus(); };
+
+async function recordOffline() {
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}}); }
+  catch (e) { $('msg').textContent = 'צריך לאשר גישה למיקרופון, או לחבר מיקרופון למחשב.'; return; }
+  const chunks = [];
+  const mr = new MediaRecorder(stream);
+  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  // stop automatically: after ~1.2 s of quiet once you started talking, or after 8 s
+  const ctx = new AudioContext(); const an = ctx.createAnalyser(); an.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Float32Array(an.fftSize);
+  let spoke = false, quietSince = 0; const t0 = performance.now();
+  const stop = () => { if (mr.state !== 'inactive') mr.stop(); };
+  const tick = () => {
+    if (mr.state === 'inactive') return;
+    an.getFloatTimeDomainData(buf);
+    let rms = 0; for (const v of buf) rms += v * v; rms = Math.sqrt(rms / buf.length);
+    const now = performance.now();
+    if (rms > 0.03) { spoke = true; quietSince = 0; }
+    else if (spoke) { quietSince = quietSince || now; if (now - quietSince > 1200) return stop(); }
+    if (now - t0 > 8000 || (!spoke && now - t0 > 5000)) return stop();
+    requestAnimationFrame(tick);
+  };
+  mr.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop()); ctx.close(); micOn(false);
+    if (!spoke) { $('heard').textContent = ''; $('msg').textContent = 'לא שמעתי כלום – נסה שוב.'; return; }
+    $('heard').textContent = 'מזהה…';
+    try {
+      const r = await fetch('/api/transcribe', {method: 'POST', body: new Blob(chunks, {type: mr.mimeType})});
+      const d = await r.json();
+      if (d.error) { $('heard').textContent = ''; $('msg').textContent = d.error; return; }
+      if (!d.text) { $('heard').textContent = ''; $('msg').textContent = 'לא הצלחתי להבין – נסה שוב.'; return; }
+      search([d.text], true);
+    } catch (e) { $('msg').textContent = 'שגיאה בזיהוי הקולי.'; }
+  };
+  mr.start(250); micOn(true);
+  $('heard').textContent = 'מקשיב…'; $('msg').textContent = '';
+  stopCurrent = stop;
+  requestAnimationFrame(tick);
+}
+
+function recordOnline() {
+  if (!SR) { $('msg').textContent = 'כדי לחפש בקול צריך להוריד את מנוע הזיהוי (למעלה). בינתיים אפשר להקליד.'; return; }
+  rec = rec || Object.assign(new SR(), {lang: 'he-IL', interimResults: true, maxAlternatives: 5});
   rec.onresult = e => {
     const res = e.results[e.results.length - 1];
     if (!res.isFinal) { $('heard').textContent = res[0].transcript + '…'; return; }
-    const alts = Array.from(res).map(a => a.transcript.trim());
-    search(alts, true);
+    search(Array.from(res).map(a => a.transcript.trim()), true);
   };
-  rec.onend = () => { audio.volume = 1; listening = false; $('mic').classList.remove('on'); };
+  rec.onend = () => micOn(false);
   rec.onerror = e => {
-    audio.volume = 1; listening = false; $('mic').classList.remove('on');
-    const m = {'not-allowed': 'צריך לאשר גישה למיקרופון (בסמל המנעול ליד הכתובת).',
-               'no-speech': 'לא שמעתי כלום – נסה שוב.', 'network': 'הזיהוי הקולי צריך חיבור לאינטרנט.',
+    micOn(false);
+    const m = {'not-allowed': 'צריך לאשר גישה למיקרופון.', 'no-speech': 'לא שמעתי כלום – נסה שוב.',
+               'network': 'אין אינטרנט. כדי לחפש בקול בלי אינטרנט, הורד את מנוע הזיהוי (למעלה).',
                'audio-capture': 'לא נמצא מיקרופון במחשב.'}[e.error];
     $('msg').textContent = m || ('שגיאה בזיהוי הקולי: ' + e.error);
   };
+  $('heard').textContent = 'מקשיב…'; $('msg').textContent = '';
+  stopCurrent = () => { try { rec.stop(); } catch (e) {} };
+  try { rec.start(); micOn(true); } catch (e) {}
+}
+
+function startListening() {
+  if (voice.ready && !voice.error) recordOffline(); else recordOnline();
 }
 $('mic').onclick = () => {
-  if (!rec) return;
-  if (listening) { rec.stop(); return; }
-  audio.volume = 0.15;              // so the microphone hears you, not the music
-  $('heard').textContent = 'מקשיב…'; $('msg').textContent = '';
-  try { rec.start(); listening = true; $('mic').classList.add('on'); } catch (e) {}
+  if (listening) { if (stopCurrent) stopCurrent(); return; }
+  startListening();
 };
 document.addEventListener('keydown', e => {
   if (e.code === 'F2') { e.preventDefault(); $('mic').click(); }
