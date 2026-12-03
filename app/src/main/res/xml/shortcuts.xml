@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="voice"
+        android:enabled="true"
+        android:icon="@drawable/ic_mic_shortcut"
+        android:shortcutShortLabel="@string/voice_short"
+        android:shortcutLongLabel="@string/voice_long">
+        <intent
+            android:action="com.yallashirim.app.VOICE"
+            android:targetPackage="com.yallashirim.app"
+            android:targetClass="com.yallashirim.app.MainActivity" />
+    </shortcut>
+</shortcuts>

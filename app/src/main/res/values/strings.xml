@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">יאללה שירים</string>
+    <string name="voice_short">חיפוש קולי</string>
+    <string name="voice_long">חיפוש שיר בקול</string>
 </resources>
