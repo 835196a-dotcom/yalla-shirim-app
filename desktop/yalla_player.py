@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -29,6 +30,7 @@ except ImportError:
     mutagen = None
 
 APP_NAME = "YallaPlayer"
+VERSION = "3"  # bump on every release: a newer copy replaces an older one that is still running
 PORT = 47821  # fixed, so the microphone permission is remembered
 AUDIO_EXT = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".oga", ".opus", ".wma", ".mp4a"}
 BROWSER_PLAYABLE = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".oga", ".opus", ".mp4a"}
@@ -109,6 +111,7 @@ class Library:
         self.lock = threading.Lock()
         self.tracks = []          # list of dicts
         self.by_id = {}
+        self.path_ids = {}        # stable id per file, so a search result keeps pointing at the same song
         self.scanning = False
         self.scan_progress = ""
         self.last_scan = None
@@ -124,9 +127,11 @@ class Library:
             pass
 
     def _set(self, tracks):
-        for i, t in enumerate(tracks):
-            t["id"] = i
-            t["_p"] = matcher.prepare(t)
+        for t in tracks:
+            if "_p" not in t:
+                t["_p"] = matcher.prepare(t)
+        for t in tracks:
+            t["id"] = self.path_ids.setdefault(t["path"], len(self.path_ids))
         with self.lock:
             self.tracks = tracks
             self.by_id = {t["id"]: t for t in tracks}
@@ -142,7 +147,17 @@ class Library:
 
     @staticmethod
     def roots(settings):
-        roots = []
+        """Folders to scan, fastest first: the user's own folders, then local drives, then cloud drives."""
+        home = os.path.expanduser("~")
+        clouds = cloud_roots()
+        is_cloud = lambda p: any(os.path.normcase(p).startswith(c) for c in clouds)  # noqa: E731
+        first = [os.path.join(home, n) for n in ("Music", "Desktop", "Downloads", "Documents", "Videos")]
+        first += [f for f in settings.get("extra_folders", [])]
+        others = []
+        try:
+            others += [os.path.join(home, n) for n in sorted(os.listdir(home))]
+        except OSError:
+            pass
         if settings.get("scan_all_drives", True):
             if os.name == "nt":
                 for letter in string.ascii_uppercase:
@@ -152,21 +167,16 @@ class Library:
                     except Exception:
                         kind = 0
                     if kind in (2, 3) and os.path.exists(root):  # removable, fixed
-                        roots.append(root)
-            else:
-                roots.append(os.path.expanduser("~"))
-        home = os.path.expanduser("~")
-        # cloud folders (Google Drive / OneDrive) live under the home folder or as virtual drives
-        for name in os.listdir(home) if os.path.isdir(home) else []:
-            p = os.path.join(home, name)
-            if os.path.isdir(p) and not any(p.lower().startswith(r.lower()) for r in roots):
-                roots.append(p)
-        roots += [f for f in settings.get("extra_folders", []) if os.path.isdir(f)]
+                        others.append(root)
+        candidates = [r for r in first if os.path.isdir(r)]
+        candidates += [r for r in others if os.path.isdir(r) and not is_cloud(r)]
+        candidates += [r for r in others if os.path.isdir(r) and is_cloud(r)]
         out = []
-        for r in roots:
-            if not any(os.path.normcase(r).startswith(os.path.normcase(o)) for o in out):
-                out.append(r)
-        return out
+        for r in candidates:
+            n = os.path.normcase(os.path.abspath(r))
+            if not any(n == o for o, _ in out):
+                out.append((n, r))
+        return [r for _, r in out]
 
     def scan(self):
         if self.scanning:
@@ -174,43 +184,81 @@ class Library:
         self.scanning = True
         threading.Thread(target=self._scan, daemon=True).start()
 
+    def _walk(self, root, excluded, seen_dirs):
+        """Fast recursive listing with os.scandir (on Windows the file size/date come free with the listing)."""
+        stack = [root]
+        while stack:
+            d = stack.pop()
+            nd = os.path.normcase(os.path.abspath(d))
+            if nd in seen_dirs:
+                continue
+            seen_dirs.add(nd)
+            self.scan_progress = d
+            try:
+                entries = list(os.scandir(d))
+            except OSError:
+                continue
+            subdirs = []
+            for e in entries:
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        name = e.name
+                        if name.lower() in SKIP_DIRS or name.startswith((".", "$")):
+                            continue
+                        if any(os.path.normcase(e.path).startswith(x) for x in excluded):
+                            continue
+                        subdirs.append(e.path)
+                    elif os.path.splitext(e.name)[1].lower() in AUDIO_EXT:
+                        yield e
+                except OSError:
+                    continue
+            stack.extend(reversed(sorted(subdirs)))
+
     def _scan(self):
         try:
             settings = load_settings()
             excluded = [os.path.normcase(e) for e in settings.get("excluded_folders", [])]
             old = {t["path"]: t for t in self.tracks}
             clouds = cloud_roots()
-            found = []
+            found, seen_paths, seen_dirs = [], set(), set()
+            last_publish = last_save = time.time()
+
+            def publish(final=False):
+                # songs found so far + songs from the previous scan not reached yet
+                rest = [] if final else [t for p, t in old.items() if p not in seen_paths]
+                self._set(found + rest)
+
             for root in self.roots(settings):
-                for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: None):
-                    dirnames[:] = [d for d in dirnames
-                                   if d.lower() not in SKIP_DIRS and not d.startswith(".")
-                                   and not any(os.path.normcase(os.path.join(dirpath, d)).startswith(e)
-                                               for e in excluded)]
-                    self.scan_progress = dirpath
-                    for fn in filenames:
-                        ext = os.path.splitext(fn)[1].lower()
-                        if ext not in AUDIO_EXT:
-                            continue
-                        path = os.path.join(dirpath, fn)
-                        try:
-                            st = os.stat(path)
-                        except OSError:
-                            continue
-                        if st.st_size < MIN_SIZE:
-                            continue
-                        prev = old.get(path)
-                        if prev and prev.get("mtime") == int(st.st_mtime) and prev.get("size") == st.st_size:
-                            found.append({k: v for k, v in prev.items() if k not in ("_p", "id")})
-                            continue
+                for e in self._walk(root, excluded, seen_dirs):
+                    path = e.path
+                    if path in seen_paths:
+                        continue
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if st.st_size < MIN_SIZE:
+                        continue
+                    seen_paths.add(path)
+                    prev = old.get(path)
+                    if prev and prev.get("mtime") == int(st.st_mtime) and prev.get("size") == st.st_size:
+                        t = {k: v for k, v in prev.items() if k != "id"}
+                    else:
                         in_cloud = (getattr(st, "st_file_attributes", 0) & CLOUD_ATTRS) or \
                             any(os.path.normcase(path).startswith(c) for c in clouds)
-                        found.append(read_track(path, st, read_tags=not in_cloud))
-                    if len(found) % 500 == 0 and found:
-                        self.scan_progress = f"{dirpath} ({len(found)})"
+                        t = read_track(path, st, read_tags=not in_cloud)
+                    t["_p"] = t.get("_p") or matcher.prepare(t)
+                    found.append(t)
+                    now = time.time()
+                    if now - last_publish > 2:      # songs become searchable while the scan runs
+                        publish()
+                        last_publish = now
+                    if now - last_save > 30:
+                        self.save()
+                        last_save = now
             found.sort(key=lambda t: (t.get("artist", ""), t.get("title", "")))
             self.last_scan = time.time()
-            self._set(found)
+            publish(final=True)
             self.save()
         finally:
             self.scanning = False
@@ -386,6 +434,8 @@ class Handler(BaseHTTPRequestHandler):
             alts = q.get("q", [])
             mode, results = matcher.search(alts, LIB.tracks)
             self._json({"mode": mode, "results": [public(t, s) for s, t in results]})
+        elif u.path == "/api/version":
+            self._json({"version": VERSION})
         elif u.path == "/api/voice":
             self._json(VOICE.status(load_settings().get("voice_engine", "fast")))
         elif u.path.startswith("/vendor/"):
@@ -541,6 +591,14 @@ def port_in_use():
         return s.connect_ex(("127.0.0.1", PORT)) == 0
 
 
+def running_version():
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/version", timeout=3) as r:
+            return json.loads(r.read()).get("version")
+    except Exception:
+        return None
+
+
 def watchdog():
     # Quit when the window has been closed for a while (the page pings every 10 s)
     while True:
@@ -551,9 +609,20 @@ def watchdog():
 
 def main():
     url = f"http://127.0.0.1:{PORT}/"
-    if port_in_use():  # already running: just show the window again
-        open_window(url)
-        return
+    if port_in_use():
+        if running_version() == VERSION:  # already running: just show the window again
+            open_window(url)
+            return
+        # an older copy is still running: close it and take over
+        try:
+            req = urllib.request.Request(url + "api/quit", data=b"", method="POST")
+            urllib.request.urlopen(req, timeout=3).read()
+        except Exception:
+            pass
+        for _ in range(30):
+            if not port_in_use():
+                break
+            time.sleep(0.3)
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     if not LIB.tracks:
         LIB.scan()

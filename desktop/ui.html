@@ -163,7 +163,9 @@ async function search(alts, spoken) {
   const r = await api('/api/search?' + qs);
   results = r.results;
   if (!results.length) {
-    $('msg').textContent = 'לא מצאתי שיר מתאים. נסה לומר את השם אחרת, או הוסף את התיקייה שלו בהגדרות.';
+    $('msg').textContent = wasScanning
+      ? 'עוד לא מצאתי – הסריקה של המחשב עדיין רצה, והשירים נוספים תוך כדי. נסה שוב עוד מעט.'
+      : 'לא מצאתי שיר מתאים. נסה לומר את השם אחרת, או הוסף את התיקייה שלו בהגדרות.';
     render(); return;
   }
   if (r.mode === 'artist') {
